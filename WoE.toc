@@ -2,7 +2,7 @@
 ## Title: |cff00ccffWoE|r (WoW Edit Mode)
 ## Notes: Retail/Forever-style UI Edit Mode for WotLK 3.3.5a. Move, group/ungroup, scale, hide bar art, manage multiple layouts, and import/export. |cff88ccffDiscord: palozhen | Telegram: @palozhen_0|r
 ## Author: palozhen
-## Version: 1.0.0
+## Version: 1.1.0
 ## X-Copyright: Copyright (c) 2026 palozhen. All rights reserved.
 ## X-Discord: palozhen
 ## X-Telegram: @palozhen_0

@@ -12,7 +12,7 @@ local WoE = WoE
 
 WoE.ADDON_NAME = "WoE"
 WoE.TITLE      = "WoE (WoW Edit Mode)"
-WoE.VERSION    = "1.0.0"
+WoE.VERSION    = "1.1.0"
 WoE.AUTHOR     = "palozhen"
 WoE.COPYRIGHT  = "Copyright (c) 2026 palozhen. All rights reserved."
 WoE.DISCORD    = "palozhen"
@@ -245,6 +245,10 @@ function WoE.GetDefaultElements()
         },
         mirrorTimer = {
             point = "TOP", relPoint = "TOP", x = 0, y = -96,
+            scale = 1.0, alpha = 1.0, hidden = false,
+        },
+        chatFrame = {
+            point = "BOTTOMLEFT", relPoint = "BOTTOMLEFT", x = 32, y = 40,
             scale = 1.0, alpha = 1.0, hidden = false,
         },
     }

@@ -228,6 +228,7 @@ local function DefineElements()
         { id = "watchFrame",          name = "Quest Tracker",          category = "HUD",         width = 220,  height = 240 },
         { id = "tooltip",             name = "Tooltip Anchor",         category = "HUD",         width = 180,  height = 64 },
         { id = "mirrorTimer",         name = "Breath / Fatigue Bar",   category = "HUD",         width = 206,  height = 26 },
+        { id = "chatFrame",           name = "Chat Frame",             category = "HUD",         width = 430,  height = 160 },
     }
 
     WoE.ELEMENT_MAP = {}
@@ -383,6 +384,7 @@ function WoE.GetTargetFrame(id)
     if id == "buffFrame"           then return BuffFrame end
     if id == "watchFrame"          then return WatchFrame end
     if id == "mirrorTimer"         then return MirrorTimer1 end
+    if id == "chatFrame"           then return ChatFrame1 end
     return nil
 end
 
@@ -555,6 +557,14 @@ function WoE.ApplyElement(id)
         WatchFrame:SetClampedToScreen(true)
     end
 
+    -- Keep ChatFrame1 unlocked and synced when Blizzard moves/restores chat windows
+    if id == "chatFrame" and frame then
+        frame:SetClampedToScreen(true)
+        if FCF_SetLocked then
+            pcall(FCF_SetLocked, frame, 1)
+        end
+    end
+
     -- Keep MainBar buttons properly laid out
     if id == "mainBar" then
         frame:SetSize(498, 40)
@@ -604,7 +614,7 @@ function WoE.ReapplyUnlockedPositions()
     local ids = {
         "multiBarBottomLeft", "multiBarBottomRight", "multiBarRight", "multiBarLeft",
         "stanceBar", "petBar", "possessBar", "playerCastBar", "watchFrame",
-        "buffFrame", "xpBar", "repBar", "mirrorTimer",
+        "buffFrame", "xpBar", "repBar", "mirrorTimer", "chatFrame",
     }
     for _, id in ipairs(ids) do
         WoE.ApplyElement(id)
@@ -854,6 +864,13 @@ local function InstallHooks()
                 for _, id in ipairs(WoE.PARTY_IDS) do
                     WoE.ApplyElement(id)
                 end
+            end
+        end)
+    end
+    if FCF_RestorePositionAndDimensions then
+        hooksecurefunc("FCF_RestorePositionAndDimensions", function(chatFrame)
+            if not isApplying and not InCombatLockdown() and chatFrame == ChatFrame1 then
+                WoE.ApplyElement("chatFrame")
             end
         end)
     end

@@ -4,7 +4,7 @@ Retail / Forever-style UI **Edit Mode** for **World of Warcraft 3.3.5a (WotLK)**
 
 ## Features
 - **Interactive Edit Mode:** Move frames with grid snapping, center guidelines, scale (40%–200%), opacity, hide/show, and pixel nudging.
-- **Group & Individual Moving:** Move the entire bottom cluster (Action Bar 1, Bottom Left/Right Bars, Bag Bar, Micro Menu, XP/Rep Bars) and Party Frames (1–4) together **or** separately without position jumps.
+- **Group & Individual Moving:** Move the entire bottom cluster (Action Bar 1, Bottom Left/Right Bars, Bag Bar, Micro Menu, XP/Rep Bars), Party Frames (1–4), Unit/Cast Frames, and **Chat Frame (`ChatFrame1`)** together **or** separately without position jumps.
 - **Hide Bar Artwork:** Automatically hides Blizzard's bottom stone bar textures, gryphons, and stance/pet backgrounds (toggleable anytime).
 - **Multiple Layouts:** Create, duplicate, rename, delete, reset, and switch between saved profiles.
 - **Export / Import:** Safe pure-Lua Base64 sharing strings (`!WoE1!...`) with checksum verification.
