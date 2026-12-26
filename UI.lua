@@ -488,12 +488,16 @@ function WoE.UpdateGameMenuButton()
         local anchorBtn = GameMenuButtonContinue
         if anchorBtn then
             local p, rel, rp, x, y = anchorBtn:GetPoint(1)
-            btn:SetSize(anchorBtn:GetWidth() or 144, anchorBtn:GetHeight() or 21)
-            btn:ClearAllPoints()
-            btn:SetPoint(p or "TOP", rel, rp or "BOTTOM", x or 0, y or -16)
-            anchorBtn:ClearAllPoints()
-            anchorBtn:SetPoint("TOP", btn, "BOTTOM", 0, -4)
-            GameMenuFrame:SetHeight((GameMenuFrame:GetHeight() or 240) + 26)
+            if rel then
+                btn:SetSize(anchorBtn:GetWidth() or 144, anchorBtn:GetHeight() or 21)
+                btn:ClearAllPoints()
+                btn:SetPoint(p or "TOP", rel, rp or "BOTTOM", x or 0, y or -16)
+                anchorBtn:ClearAllPoints()
+                anchorBtn:SetPoint("TOP", btn, "BOTTOM", 0, -4)
+                GameMenuFrame:SetHeight((GameMenuFrame:GetHeight() or 240) + 26)
+            else
+                btn:SetPoint("BOTTOM", GameMenuFrame, "BOTTOM", 0, 14)
+            end
         else
             btn:SetPoint("BOTTOM", GameMenuFrame, "BOTTOM", 0, 14)
         end
@@ -663,6 +667,7 @@ local function CreateOptionsPanel()
     _G[gridSlider:GetName() .. "Low"]:SetText("16px")
     _G[gridSlider:GetName() .. "High"]:SetText("64px")
     gridSlider:SetScript("OnValueChanged", function(self, value)
+        if not WoE.db then return end
         local v = math.floor(value + 0.5)
         WoE.db.grid.size = v
         _G[self:GetName() .. "Text"]:SetText("Grid Size: " .. v .. " px")

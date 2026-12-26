@@ -610,8 +610,26 @@ local function CreateInspector()
     centerH:SetPoint("LEFT", btnDown, "RIGHT", 6, 0)
     centerH:SetScript("OnClick", function()
         if not selectedId then return end
+        local def = WoE.ELEMENT_MAP[selectedId]
         local cfg = WoE.GetActiveLayout().elements[selectedId]
-        cfg.point = "CENTER"; cfg.relPoint = "CENTER"; cfg.x = 0
+        local mover = WoE.MOVERS[selectedId]
+        local curY = cfg.y or 0
+        if mover and def then
+            local parent = UIParent
+            if def.groupParent and WoE.IsElementGrouped(selectedId) then
+                parent = WoE.HOLDERS[def.groupParent] or UIParent
+            end
+            local ms = mover:GetEffectiveScale() or 1
+            local ps = parent:GetEffectiveScale() or 1
+            local mb = mover:GetBottom()
+            local mh = mover:GetHeight() or 0
+            local pb = parent:GetBottom()
+            local ph = parent:GetHeight() or 720
+            if mb and pb then
+                curY = WoE.Round((((mb + mh / 2) * ms) - ((pb + ph / 2) * ps)) / ms, 1)
+            end
+        end
+        cfg.point = "CENTER"; cfg.relPoint = "CENTER"; cfg.x = 0; cfg.y = curY
         WoE.ApplyElement(selectedId); WoE.RefreshMovers(); WoE.RefreshInspector()
     end)
 

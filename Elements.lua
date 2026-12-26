@@ -12,6 +12,12 @@ local WoE = WoE
 local isApplying = false
 local initialized = false
 local hooksInstalled = false
+local lockedFrames = {}
+local relayoutingStrips = false
+
+local function IsInVehicleUI()
+    return UnitHasVehicleUI and UnitHasVehicleUI("player")
+end
 
 -- Lookup tables
 WoE.HOLDERS = {}       -- [id] = Frame
@@ -251,12 +257,12 @@ end
 -- Position ActionButton1..12 and BonusActionButton1..12 cleanly inside WoE_Holder_MainBar
 local function LayoutMainBarButtons()
     local holder = WoE.HOLDERS["mainBar"]
-    if not holder or InCombatLockdown() then return end
+    if not holder or InCombatLockdown() or IsInVehicleUI() then return end
 
     for i = 1, 12 do
         local btn = _G["ActionButton" .. i]
         if btn then
-            btn:SetParent(holder)
+            if btn.SetParent then btn:SetParent(holder) end
             btn:ClearAllPoints()
             if i == 1 then
                 btn:SetPoint("LEFT", holder, "LEFT", 0, 0)
@@ -284,35 +290,38 @@ local function LayoutMainBarButtons()
         end
     end
 
-    -- Anchor page up/down buttons neatly beside button 12
+    -- Anchor page up/down buttons & page number neatly beside button 12
+    -- Note: MainMenuBarPageNumber is a FontString in WotLK 3.3.5a (no :SetParent method!)
     local ab12 = _G["ActionButton12"]
     local upBtn = _G["ActionBarUpButton"]
     local dnBtn = _G["ActionBarDownButton"]
     local pgNum = _G["MainMenuBarPageNumber"]
-    if ab12 and upBtn and dnBtn and pgNum then
-        upBtn:SetParent(holder)
-        dnBtn:SetParent(holder)
-        pgNum:SetParent(holder)
+    if ab12 and upBtn and dnBtn then
+        if upBtn.SetParent then upBtn:SetParent(holder) end
+        if dnBtn.SetParent then dnBtn:SetParent(holder) end
         upBtn:ClearAllPoints()
         upBtn:SetPoint("LEFT", ab12, "RIGHT", -2, 10)
         dnBtn:ClearAllPoints()
         dnBtn:SetPoint("LEFT", ab12, "RIGHT", -2, -10)
-        pgNum:ClearAllPoints()
-        pgNum:SetPoint("LEFT", upBtn, "RIGHT", -4, -10)
+        if pgNum then
+            if pgNum.SetParent then pgNum:SetParent(holder) end
+            pgNum:ClearAllPoints()
+            pgNum:SetPoint("LEFT", upBtn, "RIGHT", -4, -10)
+        end
     end
 end
 
 -- Position Micro Menu buttons cleanly inside WoE_Holder_MicroMenu
 local function LayoutMicroMenuButtons()
     local holder = WoE.HOLDERS["microMenu"]
-    if not holder or InCombatLockdown() then return end
+    if not holder or InCombatLockdown() or IsInVehicleUI() then return end
 
     local prev = nil
     local count = 0
     for _, name in ipairs(MICRO_BUTTON_NAMES) do
         local btn = _G[name]
         if btn then
-            btn:SetParent(holder)
+            if btn.SetParent then btn:SetParent(holder) end
             btn:ClearAllPoints()
             if not prev then
                 btn:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 0, 0)
@@ -334,13 +343,13 @@ end
 -- Position Bag buttons cleanly inside WoE_Holder_BagBar
 local function LayoutBagButtons()
     local holder = WoE.HOLDERS["bagBar"]
-    if not holder or InCombatLockdown() then return end
+    if not holder or InCombatLockdown() or IsInVehicleUI() then return end
 
     local prev = nil
     for _, name in ipairs(BAG_BUTTON_NAMES) do
         local btn = _G[name]
         if btn then
-            btn:SetParent(holder)
+            if btn.SetParent then btn:SetParent(holder) end
             btn:ClearAllPoints()
             if not prev then
                 btn:SetPoint("BOTTOMLEFT", holder, "BOTTOMLEFT", 0, 2)
@@ -356,6 +365,16 @@ local function LayoutBagButtons()
         end
     end
     holder:SetSize(196, 40)
+end
+
+-- Safe re-entrant wrapper to re-parent/re-anchor action, micro, and bag strip buttons
+function WoE.RelayoutStripButtons()
+    if relayoutingStrips or InCombatLockdown() or IsInVehicleUI() then return end
+    relayoutingStrips = true
+    pcall(LayoutMainBarButtons)
+    pcall(LayoutMicroMenuButtons)
+    pcall(LayoutBagButtons)
+    relayoutingStrips = false
 end
 
 -- Return actual Blizzard target frame for elements that map directly to a Blizzard frame
@@ -464,12 +483,7 @@ function WoE.ApplyBarArtwork()
 end
 
 -- Apply a single element's position, scale, alpha, visibility, and group parent
-function WoE.ApplyElement(id)
-    if InCombatLockdown() then
-        WoE.pendingApply = true
-        return
-    end
-    if not WoE.db then return end
+local function ApplyElementInternal(id)
     local layout = WoE.GetActiveLayout()
     local def = WoE.ELEMENT_MAP[id]
     local cfg = layout.elements[id]
@@ -487,11 +501,14 @@ function WoE.ApplyElement(id)
     local frame = WoE.GetTargetFrame(id)
     if not frame then return end
 
-    local prevApplying = isApplying
-    isApplying = true
-
-    -- Prevent Blizzard's position manager from fighting us
+    -- Prevent Blizzard's position manager and layout-local.txt from fighting us
     frame.ignoreFramePositionManager = true
+    if frame.SetMovable and id ~= "xpBar" and id ~= "repBar" then
+        pcall(frame.SetMovable, frame, true)
+    end
+    if frame.SetDontSavePosition then
+        pcall(frame.SetDontSavePosition, frame, true)
+    end
     if frame.SetUserPlaced and id ~= "xpBar" and id ~= "repBar" and id ~= "mainBar" and id ~= "bagBar" and id ~= "microMenu" then
         pcall(frame.SetUserPlaced, frame, true)
     end
@@ -527,7 +544,18 @@ function WoE.ApplyElement(id)
     local x = tonumber(cfg.x) or 0
     local y = tonumber(cfg.y) or 0
 
-    frame:SetScale(scale)
+    -- Adjust local scale for frames whose Blizzard parent isn't UIParent / our group holders
+    -- (e.g. TargetFrameToT, TargetFrameSpellBar, FocusFrameSpellBar) so effective scale matches mover
+    local actualParent = frame.GetParent and frame:GetParent()
+    local targetScale = scale
+    if actualParent and actualParent ~= UIParent and actualParent ~= parent and (id == "targetToT" or id == "targetCastBar" or id == "focusCastBar") then
+        local ps = actualParent.GetScale and actualParent:GetScale() or 1
+        if ps and ps > 0.1 then
+            targetScale = scale / ps
+        end
+    end
+
+    frame:SetScale(targetScale)
     frame:ClearAllPoints()
     frame:SetPoint(point, parent, relPoint, x, y)
 
@@ -568,7 +596,7 @@ function WoE.ApplyElement(id)
     -- Keep MainBar buttons properly laid out
     if id == "mainBar" then
         frame:SetSize(498, 40)
-        if not UnitHasVehicleUI or not UnitHasVehicleUI("player") then
+        if not IsInVehicleUI() then
             if not cfg.hidden then
                 frame:Show()
             else
@@ -576,17 +604,30 @@ function WoE.ApplyElement(id)
             end
         end
     end
+end
 
+function WoE.ApplyElement(id)
+    if InCombatLockdown() then
+        WoE.pendingApply = true
+        return
+    end
+    if not WoE.db then return end
+    local prevApplying = isApplying
+    isApplying = true
+    pcall(ApplyElementInternal, id)
     isApplying = prevApplying
 end
 
--- Apply all elements and artwork
+-- Apply all elements, strip buttons, and artwork
 function WoE.ApplyLayout()
     if InCombatLockdown() then
         WoE.pendingApply = true
         return
     end
     if not initialized then return end
+
+    -- Re-attach main bar / micro menu / bag bar buttons first if out of vehicle
+    WoE.RelayoutStripButtons()
 
     -- Apply groups first so children inherit clean group parents & positions
     WoE.ApplyElement("bottomGroup")
@@ -605,19 +646,25 @@ function WoE.ApplyLayout()
     end
 end
 
--- Lightweight reapply for non-group frames triggered by Blizzard layout refreshes
+-- Reapply all managed positions triggered by Blizzard layout refreshes
 function WoE.ReapplyUnlockedPositions()
     if isApplying or InCombatLockdown() or not initialized then return end
     local prev = isApplying
     isApplying = true
+    WoE.RelayoutStripButtons()
     WoE.ApplyBarArtwork()
     local ids = {
+        "bottomGroup", "partyGroup",
+        "mainBar", "bagBar", "microMenu",
         "multiBarBottomLeft", "multiBarBottomRight", "multiBarRight", "multiBarLeft",
-        "stanceBar", "petBar", "possessBar", "playerCastBar", "watchFrame",
-        "buffFrame", "xpBar", "repBar", "mirrorTimer", "chatFrame",
+        "stanceBar", "petBar", "possessBar",
+        "playerFrame", "petFrame", "targetFrame", "targetToT", "focusFrame",
+        "party1", "party2", "party3", "party4",
+        "playerCastBar", "targetCastBar", "focusCastBar",
+        "watchFrame", "buffFrame", "xpBar", "repBar", "mirrorTimer", "chatFrame",
     }
     for _, id in ipairs(ids) do
-        WoE.ApplyElement(id)
+        pcall(ApplyElementInternal, id)
     end
     isApplying = prev
 end
@@ -635,13 +682,15 @@ local function ConvertFrameCoords(id, fromParent, toParent)
     local tLeft = toParent:GetLeft() or 0
     local tBottom = toParent:GetBottom() or 0
     local tScale = toParent:GetEffectiveScale() or 1
+    -- Account for scale change when moving between a scaled group holder and UIParent
+    local newEffScale = tScale * WoE.Clamp(cfg.scale or 1, 0.4, 2.5)
+    if newEffScale <= 0 then newEffScale = fScale end
 
     if left and bottom then
-        -- Frame local position relative to toParent's BOTTOMLEFT in `frame`'s own scale
         local worldX = left * fScale
         local worldY = bottom * fScale
-        local relX = (worldX - tLeft * tScale) / fScale
-        local relY = (worldY - tBottom * tScale) / fScale
+        local relX = (worldX - tLeft * tScale) / newEffScale
+        local relY = (worldY - tBottom * tScale) / newEffScale
 
         cfg.point = "BOTTOMLEFT"
         cfg.relPoint = "BOTTOMLEFT"
@@ -785,10 +834,131 @@ function WoE.ResetActiveLayout()
     WoE.Print("Layout |cff00ff88" .. name .. "|r reset to defaults.")
 end
 
+-- Compare a frame's actual anchor against its saved WoE config and snap back if drifted
+local function IsFrameAnchorCorrect(id, frame)
+    if not WoE.db or not frame then return true end
+    local def = WoE.ELEMENT_MAP[id]
+    local cfg = WoE.GetActiveLayout().elements[id]
+    if not def or not cfg then return true end
+
+    local expectedParent = UIParent
+    if def.groupParent and WoE.IsElementGrouped(id) then
+        expectedParent = WoE.HOLDERS[def.groupParent] or UIParent
+    end
+
+    local expectedPoint = WoE.VALID_POINTS[cfg.point] and cfg.point or "CENTER"
+    local expectedRel = WoE.VALID_POINTS[cfg.relPoint] and cfg.relPoint or expectedPoint
+    local expectedX = tonumber(cfg.x) or 0
+    local expectedY = tonumber(cfg.y) or 0
+
+    local p, rel, rp, x, y = frame:GetPoint(1)
+    if p ~= expectedPoint or rel ~= expectedParent or rp ~= expectedRel then
+        return false
+    end
+    if not x or not y or math.abs(x - expectedX) > 0.5 or math.abs(y - expectedY) > 0.5 then
+        return false
+    end
+    return true
+end
+
+-- Prevent Blizzard or other UI refreshes from silently yanking a frame back to its default spot
+local function LockElementFrame(id)
+    local frame = WoE.GetTargetFrame(id)
+    if not frame or lockedFrames[frame] then return end
+    lockedFrames[frame] = id
+
+    if frame.SetPoint then
+        hooksecurefunc(frame, "SetPoint", function(self)
+            if isApplying or not initialized then return end
+            if InCombatLockdown() then
+                WoE.pendingApply = true
+                return
+            end
+            if not IsFrameAnchorCorrect(id, self) then
+                WoE.ApplyElement(id)
+            end
+        end)
+    end
+
+    if frame.HookScript then
+        frame:HookScript("OnShow", function(self)
+            if isApplying or not initialized then return end
+            if InCombatLockdown() then
+                WoE.pendingApply = true
+                return
+            end
+            if not IsFrameAnchorCorrect(id, self) then
+                WoE.ApplyElement(id)
+            end
+        end)
+    end
+end
+
+-- Guard strip buttons so Blizzard's MoveMicroButtons / UpdateMicroButtons cannot steal them
+local function LockStripAnchorButton(btnName, holderId, layoutFn, checkParentOnly)
+    local btn = _G[btnName]
+    if not btn or lockedFrames[btn] then return end
+    lockedFrames[btn] = holderId
+
+    if btn.SetPoint and not checkParentOnly then
+        hooksecurefunc(btn, "SetPoint", function(self)
+            if isApplying or relayoutingStrips or not initialized or IsInVehicleUI() then return end
+            if InCombatLockdown() then
+                WoE.pendingApply = true
+                return
+            end
+            local holder = WoE.HOLDERS[holderId]
+            if not holder then return end
+            local _, rel = self:GetPoint(1)
+            if self:GetParent() ~= holder or rel ~= holder then
+                relayoutingStrips = true
+                pcall(layoutFn)
+                relayoutingStrips = false
+            end
+        end)
+    end
+
+    if btn.SetParent then
+        hooksecurefunc(btn, "SetParent", function(self, newParent)
+            if isApplying or relayoutingStrips or not initialized or IsInVehicleUI() then return end
+            if InCombatLockdown() then
+                WoE.pendingApply = true
+                return
+            end
+            local holder = WoE.HOLDERS[holderId]
+            if holder and newParent ~= holder then
+                relayoutingStrips = true
+                pcall(layoutFn)
+                relayoutingStrips = false
+            end
+        end)
+    end
+end
+
 -- Safe Blizzard hooks (install once)
 local function InstallHooks()
     if hooksInstalled then return end
     hooksInstalled = true
+
+    -- Lock critical unit frames, cast bars, party frames, and XP/Rep bars
+    local guardedIds = {
+        "playerFrame", "petFrame", "targetFrame", "targetToT", "focusFrame",
+        "party1", "party2", "party3", "party4",
+        "playerCastBar", "targetCastBar", "focusCastBar",
+        "xpBar", "repBar",
+        "multiBarBottomLeft", "multiBarBottomRight", "multiBarRight", "multiBarLeft",
+        "stanceBar", "petBar", "possessBar",
+    }
+    for _, id in ipairs(guardedIds) do
+        LockElementFrame(id)
+    end
+
+    -- Lock action bar, micro menu, and bag bar strip buttons against Blizzard re-parenting/level-up resets
+    LockStripAnchorButton("ActionButton1", "mainBar", LayoutMainBarButtons)
+    LockStripAnchorButton("CharacterMicroButton", "microMenu", LayoutMicroMenuButtons)
+    LockStripAnchorButton("TalentMicroButton", "microMenu", LayoutMicroMenuButtons, true)
+    LockStripAnchorButton("LFDMicroButton", "microMenu", LayoutMicroMenuButtons, true)
+    LockStripAnchorButton("KeyRingButton", "bagBar", LayoutBagButtons)
 
     -- Keep frames locked after Blizzard position updates
     if UIParent_ManageFramePositions then
@@ -796,6 +966,90 @@ local function InstallHooks()
             if not isApplying and not InCombatLockdown() then
                 WoE.ReapplyUnlockedPositions()
             end
+        end)
+    end
+    if TargetFrame_Update then
+        hooksecurefunc("TargetFrame_Update", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.ApplyElement("targetFrame")
+                WoE.ApplyElement("targetToT")
+                WoE.ApplyElement("targetCastBar")
+            end
+        end)
+    end
+    if TargetFrame_ResetUserPlacedPosition then
+        hooksecurefunc("TargetFrame_ResetUserPlacedPosition", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.ApplyElement("targetFrame")
+            end
+        end)
+    end
+    if PlayerFrame_ResetUserPlacedPosition then
+        hooksecurefunc("PlayerFrame_ResetUserPlacedPosition", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.ApplyElement("playerFrame")
+            end
+        end)
+    end
+    if FocusFrame_Update then
+        hooksecurefunc("FocusFrame_Update", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.ApplyElement("focusFrame")
+                WoE.ApplyElement("focusCastBar")
+            end
+        end)
+    end
+    if Target_Spellbar_AdjustPosition then
+        hooksecurefunc("Target_Spellbar_AdjustPosition", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.ApplyElement("targetCastBar")
+            end
+        end)
+    end
+    if Focus_Spellbar_AdjustPosition then
+        hooksecurefunc("Focus_Spellbar_AdjustPosition", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.ApplyElement("focusCastBar")
+            end
+        end)
+    end
+
+    -- Micro Menu & Bar transition hooks (fixes Micro Menu jumping on level up, talent unlock, LFD unlock, vehicles!)
+    local microHookNames = {
+        "UpdateMicroButtons",
+        "MoveMicroButtons",
+        "VehicleMenuBar_MoveMicroButtons",
+        "UpdateMicroButtonsParent",
+        "MainMenuBar_UpdateMicroButtons",
+        "UpdateTalentButton",
+        "AchievementMicroButton_Update",
+    }
+    for _, fnName in ipairs(microHookNames) do
+        if type(_G[fnName]) == "function" then
+            hooksecurefunc(fnName, function()
+                if not isApplying and not relayoutingStrips and not InCombatLockdown() and not IsInVehicleUI() then
+                    local prev = isApplying
+                    isApplying = true
+                    WoE.RelayoutStripButtons()
+                    pcall(ApplyElementInternal, "microMenu")
+                    isApplying = prev
+                end
+            end)
+        end
+    end
+
+    if MainMenuBar_ToPlayerArt then
+        hooksecurefunc("MainMenuBar_ToPlayerArt", function()
+            if not isApplying and not InCombatLockdown() then
+                WoE.RelayoutStripButtons()
+                WoE.ApplyBarArtwork()
+                if WoE.ScheduleDelayedApply then WoE.ScheduleDelayedApply(0.15) end
+            end
+        end)
+    end
+    if MainMenuBar_ToVehicleArt then
+        hooksecurefunc("MainMenuBar_ToVehicleArt", function()
+            WoE.ApplyBarArtwork()
         end)
     end
     if MultiActionBar_Update then
@@ -837,7 +1091,7 @@ local function InstallHooks()
     if ShowBonusActionBar then
         hooksecurefunc("ShowBonusActionBar", function()
             if not isApplying and not InCombatLockdown() then
-                LayoutMainBarButtons()
+                WoE.RelayoutStripButtons()
                 WoE.ApplyBarArtwork()
             end
         end)
@@ -845,7 +1099,7 @@ local function InstallHooks()
     if HideBonusActionBar then
         hooksecurefunc("HideBonusActionBar", function()
             if not isApplying and not InCombatLockdown() then
-                LayoutMainBarButtons()
+                WoE.RelayoutStripButtons()
                 WoE.ApplyBarArtwork()
             end
         end)
@@ -929,10 +1183,8 @@ function WoE.InitElements()
     -- Master Party Group Holder
     CreateHolder("partyGroup", "WoE_Holder_PartyGroup", 140, 266, UIParent)
 
-    -- Build clean button strips inside our holders
-    LayoutMainBarButtons()
-    LayoutMicroMenuButtons()
-    LayoutBagButtons()
+    -- Build clean button strips inside our holders (pcall-guarded so private-server UI tweaks can't abort init)
+    WoE.RelayoutStripButtons()
 
     -- Disable default dragging clash & keep mouse pass-through on empty bar art
     if MainMenuBar then MainMenuBar:EnableMouse(false) end

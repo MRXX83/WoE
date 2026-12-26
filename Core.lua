@@ -12,7 +12,7 @@ local WoE = WoE
 
 WoE.ADDON_NAME = "WoE"
 WoE.TITLE      = "WoE (WoW Edit Mode)"
-WoE.VERSION    = "1.1.0"
+WoE.VERSION    = "1.2.0"
 WoE.AUTHOR     = "palozhen"
 WoE.COPYRIGHT  = "Copyright (c) 2026 palozhen. All rights reserved."
 WoE.DISCORD    = "palozhen"
@@ -645,17 +645,33 @@ eventFrame:RegisterEvent("ACTIONBAR_PAGE_CHANGED")
 eventFrame:RegisterEvent("UNIT_ENTERED_VEHICLE")
 eventFrame:RegisterEvent("UNIT_EXITED_VEHICLE")
 eventFrame:RegisterEvent("PARTY_MEMBERS_CHANGED")
+eventFrame:RegisterEvent("PLAYER_TARGET_CHANGED")
+eventFrame:RegisterEvent("PLAYER_FOCUS_CHANGED")
+eventFrame:RegisterEvent("UNIT_LEVEL")
+eventFrame:RegisterEvent("CHARACTER_POINTS_CHANGED")
+eventFrame:RegisterEvent("PLAYER_TALENT_UPDATE")
+eventFrame:RegisterEvent("ACTIVE_TALENT_GROUP_CHANGED")
+eventFrame:RegisterEvent("UPDATE_LFG_TYPES")
 eventFrame:RegisterEvent("CHAT_MSG_ADDON")
 
 local delayedApplyTimer = nil
+
+function WoE.ScheduleDelayedApply(delay)
+    delay = tonumber(delay) or 0.25
+    if not delayedApplyTimer or delay < delayedApplyTimer then
+        delayedApplyTimer = delay
+    end
+end
 
 eventFrame:SetScript("OnUpdate", function(self, elapsed)
     if delayedApplyTimer then
         delayedApplyTimer = delayedApplyTimer - elapsed
         if delayedApplyTimer <= 0 then
             delayedApplyTimer = nil
-            if not InCombatLockdown() and WoE.ApplyLayout then
-                WoE.ApplyLayout()
+            if not InCombatLockdown() then
+                if WoE.ApplyLayout then WoE.ApplyLayout() end
+            else
+                WoE.pendingApply = true
             end
         end
     end
@@ -710,9 +726,38 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
             if WoE.ApplyLayout then WoE.ApplyLayout() end
         end
         if WoE.ApplyBarArtwork then WoE.ApplyBarArtwork() end
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        if not InCombatLockdown() and WoE.ApplyElement then
+            WoE.ApplyElement("targetFrame")
+            WoE.ApplyElement("targetToT")
+            WoE.ApplyElement("targetCastBar")
+        elseif InCombatLockdown() then
+            WoE.pendingApply = true
+        end
+    elseif event == "PLAYER_FOCUS_CHANGED" then
+        if not InCombatLockdown() and WoE.ApplyElement then
+            WoE.ApplyElement("focusFrame")
+            WoE.ApplyElement("focusCastBar")
+        elseif InCombatLockdown() then
+            WoE.pendingApply = true
+        end
     elseif event == "UNIT_ENTERED_VEHICLE" or event == "UNIT_EXITED_VEHICLE" then
         if arg1 == "player" then
-            delayedApplyTimer = 0.35
+            WoE.ScheduleDelayedApply(0.35)
+        end
+    elseif event == "PLAYER_LEVEL_UP"
+        or (event == "UNIT_LEVEL" and arg1 == "player")
+        or event == "CHARACTER_POINTS_CHANGED"
+        or event == "PLAYER_TALENT_UPDATE"
+        or event == "ACTIVE_TALENT_GROUP_CHANGED"
+        or event == "UPDATE_LFG_TYPES" then
+        if WoE.ApplyBarArtwork then WoE.ApplyBarArtwork() end
+        if not InCombatLockdown() then
+            if WoE.RelayoutStripButtons then WoE.RelayoutStripButtons() end
+            if WoE.ReapplyUnlockedPositions then WoE.ReapplyUnlockedPositions() end
+            WoE.ScheduleDelayedApply(0.25)
+        else
+            WoE.pendingApply = true
         end
     elseif event == "UPDATE_BONUS_ACTIONBAR"
         or event == "UPDATE_SHAPESHIFT_FORM"
@@ -720,12 +765,14 @@ eventFrame:SetScript("OnEvent", function(self, event, arg1, arg2, arg3, arg4)
         or event == "PET_BAR_UPDATE"
         or event == "UPDATE_EXHAUSTION"
         or event == "UPDATE_FACTION"
-        or event == "PLAYER_LEVEL_UP"
         or event == "ACTIONBAR_PAGE_CHANGED"
         or event == "PARTY_MEMBERS_CHANGED" then
         if WoE.ApplyBarArtwork then WoE.ApplyBarArtwork() end
-        if not InCombatLockdown() and WoE.ReapplyUnlockedPositions then
-            WoE.ReapplyUnlockedPositions()
+        if not InCombatLockdown() then
+            if WoE.RelayoutStripButtons then WoE.RelayoutStripButtons() end
+            if WoE.ReapplyUnlockedPositions then WoE.ReapplyUnlockedPositions() end
+        else
+            WoE.pendingApply = true
         end
     end
 end)
